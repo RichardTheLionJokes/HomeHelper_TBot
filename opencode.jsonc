@@ -1,0 +1,5 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // Файлы «памяти» проекта: подгружаются в контекст вместе с AGENTS.md.
+  "instructions": ["docs/STATUS.md", "docs/PLAN.md"],
+}

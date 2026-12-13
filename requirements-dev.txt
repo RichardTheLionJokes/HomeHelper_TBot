@@ -1,0 +1,5 @@
+-r requirements.txt
+pytest>=8.3,<9
+pytest-asyncio>=0.24,<2
+qrcode[pil]>=8.0,<10
+watchfiles>=0.24,<2

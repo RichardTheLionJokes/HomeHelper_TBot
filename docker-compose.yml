@@ -1,0 +1,82 @@
+name: homehelper
+
+# Общие настройки приложений: bot и notifier собираются из одного образа.
+x-app: &app
+  image: homehelper-bot:latest
+  build:
+    context: .
+    target: dev
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    DB_PATH: /data/bot.db
+    RABBITMQ_URL: amqp://${RABBITMQ_USER:-homehelper}:${RABBITMQ_PASS:-homehelper}@rabbitmq:5672/
+    RABBITMQ_MANAGEMENT_URL: http://rabbitmq:15672
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  volumes:
+    - ./bot:/app/bot
+    - ./tools:/app/tools
+    - ./tests:/app/tests
+    - bot_data:/data
+  # прокси на хосте доступен как host.docker.internal (Linux тоже)
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  restart: unless-stopped
+
+services:
+  bot:
+    <<: *app
+    # авто-перезапуск бота при изменении исходников
+    command: ["watchfiles", "--filter", "python", "--sigint-timeout", "5", "python -m bot", "/app/bot", "/app/tools"]
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  # Читает homehelper.notify и отправляет сообщения в Telegram.
+  # Поллинг Telegram не запускает: иначе будет отбирать апдейты у бота.
+  notifier:
+    <<: *app
+    command: ["watchfiles", "--filter", "python", "--sigint-timeout", "5", "python -m bot.notifier", "/app/bot"]
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-homehelper}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-homehelper}
+    ports:
+      # только локально: http://localhost:15672
+      - "127.0.0.1:15672:15672"
+      - "127.0.0.1:5672:5672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # Локальная нейросеть. Запуск: docker compose --profile ollama up -d
+  # Затем: docker compose exec ollama ollama pull qwen2.5vl:7b
+  # и в .env: VLM_BASE_URL=http://ollama:11434/v1, VLM_MODEL=qwen2.5vl:7b
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+    restart: unless-stopped
+
+volumes:
+  bot_data:
+    name: homehelper_bot_data
+  rabbitmq_data:
+    name: homehelper_rabbitmq_data
+  ollama_data:
+    name: homehelper_ollama_data
